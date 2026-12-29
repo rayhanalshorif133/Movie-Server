@@ -119,8 +119,15 @@ export default function ElevenLabsDataTable({
   const [formEmail, setFormEmail] = useState("");
   const [formResetDate, setFormResetDate] = useState("");
   const [formNotes, setFormNotes] = useState("");
+  const [emailSearch, setEmailSearch] = useState("");
   const [isCustomEmail, setIsCustomEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  const filteredGmailOptions = useMemo(() => {
+    const q = emailSearch.trim().toLowerCase();
+    if (!q) return gmailOptions;
+    return gmailOptions.filter((email) => email.toLowerCase().includes(q));
+  }, [gmailOptions, emailSearch]);
 
   // Compute live summary stats from client state so updates reflect instantly
   const stats = useMemo(() => {
@@ -156,6 +163,7 @@ export default function ElevenLabsDataTable({
     setFormEmail(gmailOptions[0] || "");
     setFormResetDate("");
     setFormNotes("");
+    setEmailSearch("");
     setIsCustomEmail(gmailOptions.length === 0);
     setIsModalOpen(true);
   };
@@ -170,6 +178,7 @@ export default function ElevenLabsDataTable({
     setFormEmail(emailVal);
     setFormResetDate(toDateInputValue(record.reset_date));
     setFormNotes(record.notes || "");
+    setEmailSearch("");
     setIsModalOpen(true);
   };
 
@@ -179,6 +188,7 @@ export default function ElevenLabsDataTable({
     setFormEmail("");
     setFormResetDate("");
     setFormNotes("");
+    setEmailSearch("");
     setIsCustomEmail(false);
     setSubmitting(false);
   };
@@ -678,6 +688,7 @@ export default function ElevenLabsDataTable({
                       type="button"
                       onClick={() => {
                         setIsCustomEmail((prev) => !prev);
+                        setEmailSearch("");
                         setFormEmail(isCustomEmail ? gmailOptions[0] || "" : "");
                       }}
                       className="cursor-pointer text-[11px] font-semibold text-violet-600 hover:text-violet-800"
@@ -688,19 +699,72 @@ export default function ElevenLabsDataTable({
                 </div>
 
                 {!isCustomEmail && gmailOptions.length > 0 ? (
-                  <select
-                    value={formEmail}
-                    onChange={(e) => setFormEmail(e.target.value)}
-                    required
-                    className="w-full px-3.5 py-2.5 text-sm bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400 transition-all"
-                  >
-                    <option value="">-- Select a Gmail --</option>
-                    {gmailOptions.map((email) => (
-                      <option key={email} value={email}>
-                        {email}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={emailSearch}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEmailSearch(val);
+                          const q = val.trim().toLowerCase();
+                          const matches = q
+                            ? gmailOptions.filter((em) => em.toLowerCase().includes(q))
+                            : gmailOptions;
+                          if (matches.length === 1) {
+                            setFormEmail(matches[0]);
+                          } else if (
+                            matches.length > 0 &&
+                            !matches.some((em) => em === formEmail)
+                          ) {
+                            setFormEmail(matches[0]);
+                          }
+                        }}
+                        placeholder="Search Gmail before selecting..."
+                        className="w-full pl-9 pr-16 py-2 text-xs bg-white border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400 transition-all"
+                      />
+                      {emailSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setEmailSearch("")}
+                          className="cursor-pointer absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-gray-400 hover:text-gray-700"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    <select
+                      value={formEmail}
+                      onChange={(e) => setFormEmail(e.target.value)}
+                      required
+                      className="w-full px-3.5 py-2.5 text-sm bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400 transition-all"
+                    >
+                      {filteredGmailOptions.length === 0 ? (
+                        <option value="">No matching Gmail found</option>
+                      ) : (
+                        <>
+                          <option value="">-- Select a Gmail --</option>
+                          {filteredGmailOptions.map((email) => (
+                            <option key={email} value={email}>
+                              {email}
+                            </option>
+                          ))}
+                        </>
+                      )}
+                    </select>
+
+                    {emailSearch.trim() && (
+                      <p className="text-[11px] text-gray-400">
+                        Showing{" "}
+                        <span className="font-semibold text-violet-600">
+                          {filteredGmailOptions.length}
+                        </span>{" "}
+                        of {gmailOptions.length} Gmail accounts
+                      </p>
+                    )}
+                  </div>
                 ) : (
                   <input
                     type="email"
