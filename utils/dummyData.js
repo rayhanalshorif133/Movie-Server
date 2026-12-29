@@ -13924,6 +13924,8 @@ export const dummyGalleries = [
   }
 ];
 
+export const dummyElevenlabs = [];
+
 export const dbStore = {
   movies: [...dummyMovies],
   games: [...dummyGames],
@@ -13931,6 +13933,7 @@ export const dbStore = {
   movie_type: [...dummyMovieTypes],
   gmails: [...dummyGmails],
   gmail_inventory: [...dummyGmailInventory],
+  elevenlabs: [...dummyElevenlabs],
   hitlogs: [...dummyHitlogs],
   auth: [...dummyAuth],
   images: [...dummyImages],

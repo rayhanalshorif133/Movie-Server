@@ -10,6 +10,7 @@
  * - auth
  * - gmails
  * - gmail_inventory
+ * - elevenlabs
  * - hitlogs
  * - galleries
  * =========================================================================
@@ -143,6 +144,8 @@ function doPost(e) {
       if (!initialHeaders) {
         if (sheetName === "galleries") {
           initialHeaders = ["id", "drive_id", "url", "created_at"];
+        } else if (sheetName === "elevenlabs") {
+          initialHeaders = ["id", "email", "reset_date", "notes", "created_at"];
         } else {
           initialHeaders = ["id", "created_at"];
         }

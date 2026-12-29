@@ -16,6 +16,7 @@ import {
 import { FaGamepad } from "react-icons/fa6";
 import { MdOutlineLogout } from "react-icons/md";
 import { HiOutlineFilm } from "react-icons/hi2";
+import { AudioLines } from "lucide-react";
 
 export default function Sidebar() {
   const pathname = usePathname();
@@ -76,6 +77,13 @@ export default function Sidebar() {
       href: '/admin/gmails/inventory', 
       icon: <FcDatabase className="text-xl" />,
       iconBg: 'bg-amber-50/90 border-amber-100/80',
+      type: 'link' 
+    },
+    { 
+      label: 'ElevenLabs Tracker', 
+      href: '/admin/gmails/elevenlabs', 
+      icon: <AudioLines className="w-5 h-5 text-violet-600" />,
+      iconBg: 'bg-violet-50/90 border-violet-100/80',
       type: 'link' 
     },
     { label: 'Media Library', type: 'header' },
