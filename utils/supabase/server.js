@@ -187,17 +187,29 @@ class MockQueryBuilder {
       if (this.pendingInsert) {
         const rows = Array.isArray(this.pendingInsert) ? this.pendingInsert : [this.pendingInsert];
         const insertPromises = [];
+        const itemsToAdd = [];
         for (const r of rows) {
           const item = {
             id: r.id || String(Date.now()),
             created_at: r.created_at || new Date().toISOString(),
             ...r
           };
-          data.push(item);
-          if (dbStore[this.table]) dbStore[this.table].push(item);
+          itemsToAdd.push(item);
           insertPromises.push(mutateSheet(this.table, 'add', { data: item }));
         }
-        await Promise.all(insertPromises);
+        const results = await Promise.all(insertPromises);
+        const failed = results.find(res => res && res.status === 'error');
+        if (failed) {
+          return resolve({
+            data: null,
+            count: 0,
+            error: { message: failed.message || `Failed to insert into sheet '${this.table}'` }
+          });
+        }
+        for (const item of itemsToAdd) {
+          data.push(item);
+          if (dbStore[this.table]) dbStore[this.table].push(item);
+        }
       }
 
       // 2.1 Handle Upsert Mutation (Awaited for serverless environments)
@@ -283,7 +295,15 @@ class MockQueryBuilder {
         const updatePromises = data.map(d =>
           mutateSheet(this.table, 'update', { id: d.id, data: this.pendingUpdate })
         );
-        await Promise.all(updatePromises);
+        const results = await Promise.all(updatePromises);
+        const failed = results.find(res => res && res.status === 'error');
+        if (failed) {
+          return resolve({
+            data: null,
+            count: 0,
+            error: { message: failed.message || `Failed to update sheet '${this.table}'` }
+          });
+        }
         data = data.map(d => ({ ...d, ...this.pendingUpdate }));
         if (dbStore[this.table]) {
           dbStore[this.table] = dbStore[this.table].map(item => {
@@ -298,7 +318,15 @@ class MockQueryBuilder {
         const deletePromises = data.map(d =>
           mutateSheet(this.table, 'delete', { id: d.id, drive_id: d.drive_id })
         );
-        await Promise.all(deletePromises);
+        const results = await Promise.all(deletePromises);
+        const failed = results.find(res => res && res.status === 'error');
+        if (failed) {
+          return resolve({
+            data: null,
+            count: 0,
+            error: { message: failed.message || `Failed to delete from sheet '${this.table}'` }
+          });
+        }
         if (dbStore[this.table]) {
           const deletedIds = new Set(data.map(d => String(d.id)));
           dbStore[this.table] = dbStore[this.table].filter(item => !deletedIds.has(String(item.id)));
