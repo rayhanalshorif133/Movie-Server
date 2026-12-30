@@ -111,6 +111,8 @@ export default function ElevenLabsDataTable({
   const [statusFilter, setStatusFilter] = useState("all");
   const [sortBy, setSortBy] = useState("reset_date");
   const [sortDir, setSortDir] = useState("asc");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [copiedId, setCopiedId] = useState(null);
 
   // Modal state
@@ -375,6 +377,38 @@ export default function ElevenLabsDataTable({
     return list;
   }, [records, search, statusFilter, sortBy, sortDir]);
 
+  // Pagination calculation
+  const totalItems = filteredRecords.length;
+  const effectivePageSize = pageSize === "all" ? totalItems || 1 : Number(pageSize);
+  const totalPages = Math.max(1, Math.ceil(totalItems / effectivePageSize));
+  const validCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+
+  const paginatedRecords = useMemo(() => {
+    if (pageSize === "all") return filteredRecords;
+    const from = (validCurrentPage - 1) * effectivePageSize;
+    return filteredRecords.slice(from, from + effectivePageSize);
+  }, [filteredRecords, validCurrentPage, effectivePageSize, pageSize]);
+
+  const paginationRange = useMemo(() => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const current = validCurrentPage;
+    if (current <= 4) {
+      return [1, 2, 3, 4, 5, "...", totalPages];
+    }
+    if (current >= totalPages - 3) {
+      return [1, "...", totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages];
+    }
+    return [1, "...", current - 1, current, current + 1, "...", totalPages];
+  }, [totalPages, validCurrentPage]);
+
+  const startRecord = totalItems === 0 ? 0 : (validCurrentPage - 1) * effectivePageSize + 1;
+  const endRecord =
+    pageSize === "all"
+      ? totalItems
+      : Math.min(validCurrentPage * effectivePageSize, totalItems);
+
   return (
     <div className="space-y-6">
       {/* Live Stat Cards */}
@@ -482,7 +516,10 @@ export default function ElevenLabsDataTable({
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setCurrentPage(1);
+                }}
                 placeholder="Search by Gmail, date or note..."
                 className="w-full pl-10 pr-4 py-2 text-sm bg-gray-50/70 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400 transition-all"
               />
@@ -497,7 +534,10 @@ export default function ElevenLabsDataTable({
               ].map((tab) => (
                 <button
                   key={tab.id}
-                  onClick={() => setStatusFilter(tab.id)}
+                  onClick={() => {
+                    setStatusFilter(tab.id);
+                    setCurrentPage(1);
+                  }}
                   className={`cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
                     statusFilter === tab.id
                       ? "bg-violet-50 text-violet-700 border-violet-200"
@@ -507,6 +547,21 @@ export default function ElevenLabsDataTable({
                   {tab.label}
                 </button>
               ))}
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPageSize(val === "all" ? "all" : Number(val));
+                  setCurrentPage(1);
+                }}
+                aria-label="Rows per page"
+                className="cursor-pointer ml-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-400"
+              >
+                <option value={10}>10 / page</option>
+                <option value={25}>25 / page</option>
+                <option value={50}>50 / page</option>
+                <option value="all">All</option>
+              </select>
             </div>
           </div>
         </div>
@@ -571,15 +626,19 @@ export default function ElevenLabsDataTable({
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((item, idx) => {
+                paginatedRecords.map((item, idx) => {
                   const StatusIcon = item._status.icon;
+                  const rowNumber =
+                    pageSize === "all"
+                      ? idx + 1
+                      : (validCurrentPage - 1) * effectivePageSize + idx + 1;
                   return (
                     <tr
                       key={item.id}
                       className="hover:bg-violet-50/20 transition-colors"
                     >
                       <td className="px-5 py-3.5 text-xs font-semibold text-gray-400">
-                        {idx + 1}
+                        {rowNumber}
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
@@ -644,6 +703,77 @@ export default function ElevenLabsDataTable({
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Footer */}
+        {totalItems > 0 && (
+          <div className="p-4 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+            <span className="text-gray-400">
+              Showing <span className="font-bold text-gray-700">{startRecord}</span> to{" "}
+              <span className="font-bold text-gray-700">{endRecord}</span> of{" "}
+              <span className="font-bold text-gray-700">{totalItems}</span> accounts
+            </span>
+
+            {totalPages > 1 && pageSize !== "all" && (
+              <div className="flex items-center gap-1.5 select-none flex-wrap justify-center">
+                <button
+                  onClick={() => setCurrentPage(1)}
+                  disabled={validCurrentPage === 1}
+                  className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
+                >
+                  « First
+                </button>
+
+                <button
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={validCurrentPage === 1}
+                  className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
+                >
+                  ‹ Prev
+                </button>
+
+                {paginationRange.map((p, idx) => {
+                  if (p === "...") {
+                    return (
+                      <span key={`ellipsis-${idx}`} className="px-1 text-gray-400 font-bold">
+                        ...
+                      </span>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={p}
+                      onClick={() => setCurrentPage(p)}
+                      className={`w-8 h-8 rounded-lg font-semibold transition cursor-pointer flex items-center justify-center ${
+                        p === validCurrentPage
+                          ? "bg-violet-600 text-white shadow-xs"
+                          : "bg-white hover:bg-gray-50 text-gray-700 border border-gray-200"
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  );
+                })}
+
+                <button
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={validCurrentPage === totalPages}
+                  className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
+                >
+                  Next ›
+                </button>
+
+                <button
+                  onClick={() => setCurrentPage(totalPages)}
+                  disabled={validCurrentPage === totalPages}
+                  className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
+                >
+                  Last »
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Create / Edit Modal */}
