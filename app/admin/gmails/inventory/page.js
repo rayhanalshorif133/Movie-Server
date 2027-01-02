@@ -20,16 +20,25 @@ export default async function AdminGmailsInventoryPage() {
   const [
     { data: gmailsData },
     { data: inventoryData },
+    { data: capacityData },
   ] = await Promise.all([
     supabase.from('gmails').select('*'),
     supabase.from('gmail_inventory').select('*'),
+    supabase.from('gmail_capacities').select('*'),
   ]);
 
-  const allGmails = mergeAndSortGmails(gmailsData || [], inventoryData || []);
+  const allGmails = mergeAndSortGmails(
+    gmailsData || [],
+    inventoryData || [],
+    capacityData || []
+  );
   const totalGmail = allGmails.length;
   const allocatedCount = allGmails.filter((item) => item.is_used).length;
   const standbyCount = totalGmail - allocatedCount;
-  const totalPoolGB = totalGmail * 15;
+  const totalPoolGB = allGmails.reduce(
+    (sum, item) => sum + (parseFloat(item.capacity_gb) || 15),
+    0
+  );
   const totalUsedGB = allGmails.reduce(
     (sum, item) => sum + (parseFloat(item.used_space) || 0),
     0
@@ -40,7 +49,7 @@ export default async function AdminGmailsInventoryPage() {
     {
       label: "Total Gmail Inventory",
       count: totalGmail,
-      smallText: `${totalPoolGB} GB Total Pool`,
+      smallText: `${Number(totalPoolGB.toFixed(1))} GB Total Pool`,
       accentClass: "border-l-indigo-600",
       textClass: "text-indigo-700",
       iconBg: "bg-indigo-50/80 border-indigo-100",

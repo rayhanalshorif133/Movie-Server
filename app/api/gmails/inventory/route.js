@@ -15,9 +15,11 @@ export async function GET(request) {
   const [
     { data: gmailsData, error: gmailsError },
     { data: inventoryData, error: inventoryError },
+    { data: capacityData },
   ] = await Promise.all([
     supabase.from('gmails').select('*'),
     supabase.from('gmail_inventory').select('*'),
+    supabase.from('gmail_capacities').select('*'),
   ]);
 
   if (gmailsError) {
@@ -27,7 +29,11 @@ export async function GET(request) {
     return NextResponse.json({ error: inventoryError.message }, { status: 500 });
   }
 
-  let combined = mergeAndSortGmails(gmailsData || [], inventoryData || []);
+  let combined = mergeAndSortGmails(
+    gmailsData || [],
+    inventoryData || [],
+    capacityData || []
+  );
 
   if (search) {
     combined = combined.filter((item) =>

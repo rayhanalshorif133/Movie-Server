@@ -13933,6 +13933,7 @@ export const dbStore = {
   movie_type: [...dummyMovieTypes],
   gmails: [...dummyGmails],
   gmail_inventory: [...dummyGmailInventory],
+  gmail_capacities: [],
   elevenlabs: [...dummyElevenlabs],
   hitlogs: [...dummyHitlogs],
   auth: [...dummyAuth],

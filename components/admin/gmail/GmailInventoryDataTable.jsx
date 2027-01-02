@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   Loader2,
   Search,
@@ -12,6 +13,8 @@ import {
   RefreshCw,
   Plus,
   Mail,
+  Pencil,
+  HardDrive,
 } from "lucide-react";
 import axios from "axios";
 import LastLoginTime from "./_partials/LastLoginTime";
@@ -28,7 +31,16 @@ const INVENTORY_SORT_OPTIONS = [
   { label: "Last Login", name: "last_login" },
 ];
 
+const CAPACITY_PRESETS = [
+  { label: "15 GB", value: 15 },
+  { label: "30 GB", value: 30 },
+  { label: "100 GB", value: 100 },
+  { label: "200 GB", value: 200 },
+  { label: "2 TB", value: 2048 },
+];
+
 export default function GmailInventoryDataTable({ initialInventory = [] }) {
+  const router = useRouter();
   const [inventory, setInventory] = useState(initialInventory);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
@@ -36,12 +48,18 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
   const [orderBy, setOrderBy] = useState("email");
   const [sortDirection, setSortDirection] = useState("asc");
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState("all");
+  const [pageSize, setPageSize] = useState(10);
   const [copiedId, setCopiedId] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newGmail, setNewGmail] = useState("");
   const [addingGmail, setAddingGmail] = useState(false);
   const [, startTransition] = useTransition();
+
+  // Capacity Edit Modal State
+  const [editingItem, setEditingItem] = useState(null);
+  const [editUsedSpace, setEditUsedSpace] = useState("0");
+  const [editCapacityGB, setEditCapacityGB] = useState("15");
+  const [savingCapacity, setSavingCapacity] = useState(false);
 
   // Progress Countdown Modal State
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -84,6 +102,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
     try {
       await axios.get("/api/gmails/autoupdate");
       await getData();
+      router.refresh();
       setSyncStatus("success");
 
       setTimeout(() => {
@@ -136,6 +155,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
           showConfirmButton: false,
         });
         await getData();
+        router.refresh();
       }
     } catch (error) {
       console.error("Create gmail error:", error);
@@ -146,6 +166,90 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
       });
     } finally {
       setAddingGmail(false);
+    }
+  };
+
+  // Open Capacity Edit Modal
+  const openEditCapacityModal = (item) => {
+    setEditingItem(item);
+    setEditUsedSpace(String(parseFloat(item.used_space) || 0));
+    setEditCapacityGB(String(parseFloat(item.capacity_gb) || 15));
+  };
+
+  // Save edited Capacity
+  const handleSaveCapacity = async (e) => {
+    e?.preventDefault();
+    if (!editingItem) return;
+
+    const usedNum = parseFloat(editUsedSpace);
+    const capNum = parseFloat(editCapacityGB);
+
+    if (!Number.isFinite(usedNum) || usedNum < 0) {
+      Swal.fire({
+        title: "Invalid Used Space",
+        text: "Used space must be 0 GB or greater.",
+        icon: "warning",
+      });
+      return;
+    }
+
+    if (!Number.isFinite(capNum) || capNum <= 0) {
+      Swal.fire({
+        title: "Invalid Capacity",
+        text: "Total capacity must be greater than 0 GB.",
+        icon: "warning",
+      });
+      return;
+    }
+
+    const emailAddress = editingItem.email || editingItem.name || "";
+    setSavingCapacity(true);
+    try {
+      await axios.put("/api/gmails/inventory/capacity", {
+        id: editingItem.id,
+        email: emailAddress,
+        sourceTable: editingItem.sourceTable || "inventory",
+        used_space: usedNum,
+        capacity_gb: capNum,
+      });
+
+      const updatedUsed = Number(usedNum.toFixed(2));
+      const updatedCap = Number(capNum.toFixed(2));
+
+      setInventory((prev) =>
+        prev.map((row) => {
+          const rowKey = row.uid || row.email || row.name;
+          const targetKey = editingItem.uid || emailAddress;
+          if (rowKey === targetKey) {
+            return {
+              ...row,
+              used_space: updatedUsed,
+              capacity_gb: updatedCap,
+              is_used: row.sourceTable === "gmails" || updatedUsed > 0,
+            };
+          }
+          return row;
+        })
+      );
+
+      setEditingItem(null);
+      router.refresh();
+      Swal.fire({
+        title: "Capacity Updated!",
+        text: `${emailAddress}: ${updatedUsed} / ${updatedCap} GB`,
+        icon: "success",
+        timer: 1500,
+        showConfirmButton: false,
+      });
+    } catch (error) {
+      console.error("Update capacity error:", error);
+      Swal.fire({
+        title: "Update Failed",
+        text: error.response?.data?.error || "Could not update account capacity.",
+        icon: "error",
+      });
+    } finally {
+      setSavingCapacity(false);
     }
   };
 
@@ -178,7 +282,10 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
       result = result.filter((item) => {
         const emailMatch = (item.email || item.name || "").toLowerCase().includes(q);
         const usedGB = parseFloat(item.used_space) || 0;
-        const capacityMatch = `${usedGB} gb`.includes(q) || (usedGB === 0 && "free standby".includes(q));
+        const capGB = parseFloat(item.capacity_gb) || 15;
+        const capacityMatch =
+          `${usedGB} / ${capGB} gb`.includes(q) ||
+          (usedGB === 0 && "free standby".includes(q));
         return emailMatch || capacityMatch;
       });
     }
@@ -240,6 +347,12 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
   const startRecord = totalItems === 0 ? 0 : (validCurrentPage - 1) * effectivePageSize + 1;
   const endRecord = pageSize === "all" ? totalItems : Math.min(validCurrentPage * effectivePageSize, totalItems);
 
+  // Live preview numbers inside Edit Capacity Modal
+  const previewUsed = Math.max(0, parseFloat(editUsedSpace) || 0);
+  const previewCap = Math.max(0.01, parseFloat(editCapacityGB) || 15);
+  const previewFree = Math.max(0, previewCap - previewUsed);
+  const previewPct = Math.min(100, Math.round((previewUsed / previewCap) * 100));
+
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-2xs overflow-hidden">
       {/* Header Toolbar */}
@@ -253,7 +366,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
               </span>
             </div>
             <p className="text-xs text-gray-400 mt-0.5">
-              Complete A–Z list of all Google storage accounts, used capacity, and last login status
+              Complete A–Z list of all Google storage accounts, editable capacity, and last login status
             </p>
           </div>
 
@@ -342,10 +455,10 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
               }}
               className="px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-700 focus:bg-white focus:outline-none focus:border-indigo-500 transition-colors cursor-pointer shadow-2xs"
             >
-              <option value="all">View All</option>
               <option value={10}>10 / page</option>
               <option value={20}>20 / page</option>
               <option value={50}>50 / page</option>
+              <option value="all">View All</option>
             </select>
           </div>
         </div>
@@ -431,7 +544,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
                     ? index + 1
                     : (validCurrentPage - 1) * effectivePageSize + index + 1;
 
-                const totalCapacityGB = item.capacity_gb || 15;
+                const totalCapacityGB = parseFloat(item.capacity_gb) || 15;
                 const usedGB = parseFloat(item.used_space) || 0;
                 const freeGB = Math.max(0, totalCapacityGB - usedGB);
                 const percentage = Math.min(100, Math.round((usedGB / totalCapacityGB) * 100));
@@ -473,23 +586,33 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
                       </div>
                     </td>
 
-                    {/* Capacity */}
+                    {/* Capacity with Edit Button */}
                     <td className="px-6 py-4">
-                      <div className="flex flex-col gap-1.5 min-w-[170px] max-w-[220px]">
-                        <div className="flex items-center justify-between text-xs gap-2">
-                          <span className="font-bold text-gray-800">
-                            {Number(usedGB.toFixed(2))} / {totalCapacityGB} GB
-                          </span>
-                          <span className={`text-[11px] font-semibold ${freeTextClass}`}>
-                            {freeGB <= 0.01 ? "Full" : `${Number(freeGB.toFixed(2))} GB free`}
-                          </span>
+                      <div className="flex items-center gap-3">
+                        <div className="flex flex-col gap-1.5 min-w-[170px] max-w-[220px] flex-1">
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <span className="font-bold text-gray-800">
+                              {Number(usedGB.toFixed(2))} / {Number(totalCapacityGB.toFixed(2))} GB
+                            </span>
+                            <span className={`text-[11px] font-semibold ${freeTextClass}`}>
+                              {freeGB <= 0.01 ? "Full" : `${Number(freeGB.toFixed(2))} GB free`}
+                            </span>
+                          </div>
+                          <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                              style={{ width: `${percentage}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-500 ${barColor}`}
-                            style={{ width: `${percentage}%` }}
-                          />
-                        </div>
+
+                        <button
+                          onClick={() => openEditCapacityModal(item)}
+                          title="Edit Capacity"
+                          className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white border border-indigo-200 transition-all cursor-pointer shrink-0 shadow-2xs"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </td>
 
@@ -529,7 +652,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
       </div>
 
       {/* Pagination Footer */}
-      {totalPages > 1 && pageSize !== "all" && (
+      {totalItems > 0 && (
         <div className="p-4 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
           <span className="text-gray-400">
             Showing <span className="font-bold text-gray-700">{startRecord}</span> to{" "}
@@ -537,63 +660,65 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
             <span className="font-bold text-gray-700">{totalItems}</span> Gmail accounts
           </span>
 
-          <div className="flex items-center gap-1.5 select-none">
-            <button
-              onClick={() => setCurrentPage(1)}
-              disabled={validCurrentPage === 1}
-              className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
-            >
-              « First
-            </button>
+          {totalPages > 1 && pageSize !== "all" && (
+            <div className="flex items-center gap-1.5 select-none">
+              <button
+                onClick={() => setCurrentPage(1)}
+                disabled={validCurrentPage === 1}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
+              >
+                « First
+              </button>
 
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={validCurrentPage === 1}
-              className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
-            >
-              ‹ Prev
-            </button>
+              <button
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={validCurrentPage === 1}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
+              >
+                ‹ Prev
+              </button>
 
-            {paginationRange.map((p, idx) => {
-              if (p === "...") {
+              {paginationRange.map((p, idx) => {
+                if (p === "...") {
+                  return (
+                    <span key={`ellipsis-${idx}`} className="px-1 text-gray-400 font-bold">
+                      ...
+                    </span>
+                  );
+                }
+
                 return (
-                  <span key={`ellipsis-${idx}`} className="px-1 text-gray-400 font-bold">
-                    ...
-                  </span>
+                  <button
+                    key={p}
+                    onClick={() => setCurrentPage(p)}
+                    className={`w-8 h-8 rounded-lg font-semibold transition cursor-pointer flex items-center justify-center ${
+                      p === validCurrentPage
+                        ? "bg-indigo-600 text-white shadow-xs"
+                        : "bg-white hover:bg-gray-50 text-gray-700 border border-gray-200"
+                    }`}
+                  >
+                    {p}
+                  </button>
                 );
-              }
+              })}
 
-              return (
-                <button
-                  key={p}
-                  onClick={() => setCurrentPage(p)}
-                  className={`w-8 h-8 rounded-lg font-semibold transition cursor-pointer flex items-center justify-center ${
-                    p === validCurrentPage
-                      ? "bg-indigo-600 text-white shadow-xs"
-                      : "bg-white hover:bg-gray-50 text-gray-700 border border-gray-200"
-                  }`}
-                >
-                  {p}
-                </button>
-              );
-            })}
+              <button
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={validCurrentPage === totalPages}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
+              >
+                Next ›
+              </button>
 
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={validCurrentPage === totalPages}
-              className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
-            >
-              Next ›
-            </button>
-
-            <button
-              onClick={() => setCurrentPage(totalPages)}
-              disabled={validCurrentPage === totalPages}
-              className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
-            >
-              Last »
-            </button>
-          </div>
+              <button
+                onClick={() => setCurrentPage(totalPages)}
+                disabled={validCurrentPage === totalPages}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-40 font-medium transition cursor-pointer text-gray-700"
+              >
+                Last »
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -655,6 +780,142 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
                     </>
                   ) : (
                     <span>Add to Inventory</span>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Capacity Modal */}
+      {editingItem && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex justify-center items-center z-50 p-4 animate-in fade-in duration-200">
+          <div className="bg-white p-6 rounded-2xl shadow-xl w-full max-w-md border border-gray-100">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100 mb-4">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl shrink-0">
+                  <HardDrive className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-base font-bold text-gray-900">Edit Storage Capacity</h4>
+                  <p className="text-xs text-gray-500 truncate lowercase">
+                    {editingItem.email || editingItem.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setEditingItem(null)}
+                className="p-1 text-gray-400 hover:text-gray-600 rounded-lg cursor-pointer shrink-0"
+              >
+                <RxCross2 className="text-lg" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCapacity} className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Used Space (GB)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={editUsedSpace}
+                    onChange={(e) => setEditUsedSpace(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 focus:bg-white focus:outline-none focus:border-indigo-500 transition-colors"
+                    required
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Total Capacity (GB)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.1"
+                    value={editCapacityGB}
+                    onChange={(e) => setEditCapacityGB(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 focus:bg-white focus:outline-none focus:border-indigo-500 transition-colors"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Quick Total Capacity Presets */}
+              <div>
+                <span className="block text-[11px] font-semibold text-gray-400 mb-1.5">
+                  Quick Capacity Presets:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {CAPACITY_PRESETS.map((preset) => (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      onClick={() => setEditCapacityGB(String(preset.value))}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                        Number(editCapacityGB) === preset.value
+                          ? "bg-indigo-600 text-white border-indigo-600"
+                          : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Live Preview Box */}
+              <div className="p-3 rounded-xl bg-gray-50 border border-gray-100 space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-gray-700">
+                    {Number(previewUsed.toFixed(2))} / {Number(previewCap.toFixed(2))} GB
+                  </span>
+                  <span className="font-semibold text-indigo-600">
+                    {previewFree <= 0.01
+                      ? "Full"
+                      : `${Number(previewFree.toFixed(2))} GB free`}{" "}
+                    ({previewPct}%)
+                  </span>
+                </div>
+                <div className="w-full bg-gray-200 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      previewPct >= 95
+                        ? "bg-rose-500"
+                        : previewPct >= 80
+                        ? "bg-amber-500"
+                        : "bg-emerald-500"
+                    }`}
+                    style={{ width: `${previewPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingItem(null)}
+                  className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCapacity}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer shadow-xs"
+                >
+                  {savingCapacity ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Capacity</span>
                   )}
                 </button>
               </div>

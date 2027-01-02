@@ -146,6 +146,8 @@ function doPost(e) {
           initialHeaders = ["id", "drive_id", "url", "created_at"];
         } else if (sheetName === "elevenlabs") {
           initialHeaders = ["id", "email", "reset_date", "notes", "created_at"];
+        } else if (sheetName === "gmail_capacities") {
+          initialHeaders = ["id", "email", "used_space", "capacity_gb", "updated_at", "created_at"];
         } else {
           initialHeaders = ["id", "created_at"];
         }
