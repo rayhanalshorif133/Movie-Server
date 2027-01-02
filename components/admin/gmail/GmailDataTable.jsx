@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import Badge from "@/components/common/Badge";
-import LastLoginTime from "./_partials/LastLoginTime";
 import GmailOrderByToggle from "./_partials/GmailOrderByToggle";
 import AutoSyncProgressModal from "./AutoSyncProgressModal";
 import Swal from "sweetalert2";
@@ -165,12 +164,6 @@ export default function GmailDataTable({ initialEmails = [] }) {
         return sortDirection === "asc" ? countA - countB : countB - countA;
       }
 
-      if (orderBy === "last_login") {
-        const dateA = new Date(valA || 0).getTime();
-        const dateB = new Date(valB || 0).getTime();
-        return sortDirection === "asc" ? dateA - dateB : dateB - dateA;
-      }
-
       if (orderBy === "created_at") {
         const dateA = new Date(valA || 0).getTime();
         const dateB = new Date(valB || 0).getTime();
@@ -239,7 +232,7 @@ export default function GmailDataTable({ initialEmails = [] }) {
               </span>
             </div>
             <p className="text-xs text-gray-400 mt-0.5">
-              Monitor Google Drive storage capacity, last account logins, and movie allocations
+              Monitor Google Drive storage capacity and movie allocations
             </p>
           </div>
 
@@ -306,7 +299,10 @@ export default function GmailDataTable({ initialEmails = [] }) {
           <div className="lg:col-span-4 flex items-center gap-2">
             <span className="text-xs font-semibold text-gray-400 shrink-0">Sort By:</span>
             <GmailOrderByToggle 
-              hasSpaceBtn={true} 
+              options={[
+                { label: 'Default', name: 'created_at' },
+                { label: 'Used Space', name: 'used_space' }
+              ]}
               orderBy={orderBy} 
               setOrderBy={(field) => {
                 setOrderBy(field);
@@ -396,30 +392,13 @@ export default function GmailDataTable({ initialEmails = [] }) {
                   )}
                 </div>
               </th>
-              <th 
-                onClick={() => handleSort("last_login")}
-                className="px-6 py-3.5 text-[11px] font-bold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-blue-600 transition-colors group"
-              >
-                <div className="flex items-center gap-1.5">
-                  <span>Last Account Login</span>
-                  {orderBy === "last_login" ? (
-                    sortDirection === "asc" ? (
-                      <ChevronUp className="w-3.5 h-3.5 text-blue-600" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 text-blue-600" />
-                    )
-                  ) : (
-                    <ChevronsUpDown className="w-3.5 h-3.5 text-gray-300 group-hover:text-gray-500" />
-                  )}
-                </div>
-              </th>
             </tr>
           </thead>
 
           <tbody className="divide-y divide-gray-100">
             {loading ? (
               <tr>
-                <td colSpan={5} className="py-20 text-center">
+                <td colSpan={4} className="py-20 text-center">
                   <Loader2 className="w-8 h-8 animate-spin mx-auto text-blue-600" />
                   <p className="text-xs text-gray-400 mt-2 font-medium">Loading Gmail storage nodes...</p>
                 </td>
@@ -507,22 +486,12 @@ export default function GmailDataTable({ initialEmails = [] }) {
                           </div>
                         </div>
                       </td>
-
-                      {/* Last Login */}
-                      <td className="px-6 py-4">
-                        <LastLoginTime 
-                          getData={getData} 
-                          id={item.id} 
-                          last_login={item.last_login} 
-                          type="gmails" 
-                        />
-                      </td>
                     </tr>
 
                     {/* Expandable Movies Drawer */}
                     {isExpanded && (
                       <tr className="bg-gradient-to-b from-blue-50/30 to-indigo-50/20 border-b border-gray-100">
-                        <td colSpan={5} className="px-8 py-5">
+                        <td colSpan={4} className="px-8 py-5">
                           <div className="space-y-3">
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
@@ -556,7 +525,7 @@ export default function GmailDataTable({ initialEmails = [] }) {
               })
             ) : (
               <tr>
-                <td colSpan={5} className="px-6 py-16 text-center text-gray-400">
+                <td colSpan={4} className="px-6 py-16 text-center text-gray-400">
                   <p className="text-sm font-semibold text-gray-600">No storage accounts found</p>
                   <p className="text-xs text-gray-400 mt-1">
                     No accounts matched your search keyword &apos;{search}&apos;.
