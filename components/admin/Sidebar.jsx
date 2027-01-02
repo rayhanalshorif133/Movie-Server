@@ -66,17 +66,17 @@ export default function Sidebar() {
     },
     { label: 'Gmail Management', type: 'header' },
     { 
-      label: 'Gmail Accounts', 
-      href: '/admin/gmails', 
-      icon: <FcGoogle className="text-xl" />,
-      iconBg: 'bg-rose-50/90 border-rose-100/80',
-      type: 'link' 
-    },
-    { 
       label: 'Storage Inventory', 
       href: '/admin/gmails/inventory', 
       icon: <FcDatabase className="text-xl" />,
       iconBg: 'bg-amber-50/90 border-amber-100/80',
+      type: 'link' 
+    },
+    { 
+      label: 'Gmail Accounts', 
+      href: '/admin/gmails', 
+      icon: <FcGoogle className="text-xl" />,
+      iconBg: 'bg-rose-50/90 border-rose-100/80',
       type: 'link' 
     },
     { 

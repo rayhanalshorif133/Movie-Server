@@ -1,24 +1,24 @@
 import React from 'react';
 
-export default function GmailOrderByToggle({ hasSpaceBtn, orderBy, setOrderBy }) {
-    
-    // Define all possible options
-    const allOptions = [
+export default function GmailOrderByToggle({ hasSpaceBtn, orderBy, setOrderBy, options }) {
+    const allOptions = options || [
         { label: 'Default', name: 'created_at' },
         { label: 'Used Space', name: 'used_space' },
         { label: 'Last Login', name: 'last_login' }
     ];
 
-    const filteredOptions = allOptions.filter(option => {
-        if (option.name === 'used_space') return hasSpaceBtn;
-        return true;
-    });
+    const filteredOptions = options
+        ? allOptions
+        : allOptions.filter(option => {
+            if (option.name === 'used_space') return hasSpaceBtn;
+            return true;
+        });
 
     return (
         <div className="flex items-center">
             {filteredOptions.map((option, index) => {
                 const isActive = orderBy === option.name;
-                
+
                 const isFirst = index === 0;
                 const isLast = index === filteredOptions.length - 1;
 

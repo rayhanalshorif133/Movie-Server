@@ -6,7 +6,7 @@ import { IoReload } from 'react-icons/io5';
 
 export default function LastLoginTime({ getData, id, last_login, type }) {
     const [updating, setUpdating] = useState(false);
-    const daysAgo = daysAgoCalculate(last_login);
+    const daysAgo = last_login ? daysAgoCalculate(last_login) : 'Not recorded';
 
     const handleLastLoginUpdateBtn = async (itemId) => {
         setUpdating(true);

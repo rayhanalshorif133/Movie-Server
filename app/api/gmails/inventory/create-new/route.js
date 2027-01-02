@@ -3,17 +3,29 @@ import { NextResponse } from 'next/server';
 
 export async function POST(request) {
   try {
-    const { emailTitle } = await request.json(); // get the email title from request body
-    if (!emailTitle) {
+    const { emailTitle } = await request.json();
+    const normalizedEmail = String(emailTitle || '').trim().toLowerCase();
+    if (!normalizedEmail) {
       return NextResponse.json({ error: 'Email title is required' }, { status: 400 });
     }
 
     const supabase = await createClient();
 
-    // Insert into gmail_inventory
+    const [{ data: existingInv }, { data: existingGmail }] = await Promise.all([
+      supabase.from('gmail_inventory').select('id').eq('email', normalizedEmail).maybeSingle(),
+      supabase.from('gmails').select('id').eq('name', normalizedEmail).maybeSingle(),
+    ]);
+
+    if (existingInv || existingGmail) {
+      return NextResponse.json(
+        { error: `"${normalizedEmail}" already exists in the Gmail inventory.` },
+        { status: 409 }
+      );
+    }
+
     const { data, error } = await supabase
       .from('gmail_inventory')
-      .insert([{ email: emailTitle, last_login: new Date().toISOString() }]);
+      .insert([{ email: normalizedEmail, last_login: new Date().toISOString() }]);
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

@@ -1,43 +1,47 @@
 "use client";
 
 import React, { useState, useMemo, useTransition } from "react";
-import { 
-  Loader2, 
-  Search, 
-  Check, 
-  Copy, 
-  ChevronDown, 
-  ChevronUp, 
+import {
+  Loader2,
+  Search,
+  Check,
+  Copy,
+  ChevronDown,
+  ChevronUp,
   ChevronsUpDown,
   RefreshCw,
   Plus,
   Mail,
-  ShieldCheck,
-  Clock
 } from "lucide-react";
 import axios from "axios";
-import Badge from "@/components/common/Badge";
 import LastLoginTime from "./_partials/LastLoginTime";
 import GmailOrderByToggle from "./_partials/GmailOrderByToggle";
 import AutoSyncProgressModal from "./AutoSyncProgressModal";
+import { compareEmailsAsc } from "@/utils/gmails/inventory";
 import Swal from "sweetalert2";
 import { RxCross2 } from "react-icons/rx";
 import { IoReload } from "react-icons/io5";
+
+const INVENTORY_SORT_OPTIONS = [
+  { label: "A–Z", name: "email" },
+  { label: "Capacity", name: "used_space" },
+  { label: "Last Login", name: "last_login" },
+];
 
 export default function GmailInventoryDataTable({ initialInventory = [] }) {
   const [inventory, setInventory] = useState(initialInventory);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [autoUpdating, setAutoUpdating] = useState(false);
-  const [orderBy, setOrderBy] = useState("created_at");
-  const [sortDirection, setSortDirection] = useState("desc");
+  const [orderBy, setOrderBy] = useState("email");
+  const [sortDirection, setSortDirection] = useState("asc");
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState("all");
   const [copiedId, setCopiedId] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newGmail, setNewGmail] = useState("");
   const [addingGmail, setAddingGmail] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
 
   // Progress Countdown Modal State
   const [syncModalOpen, setSyncModalOpen] = useState(false);
@@ -137,7 +141,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
       console.error("Create gmail error:", error);
       Swal.fire({
         title: "Error!",
-        text: "Could not add email to inventory.",
+        text: error.response?.data?.error || "Could not add email to inventory.",
         icon: "error",
       });
     } finally {
@@ -146,10 +150,10 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
   };
 
   // Copy email to clipboard
-  const handleCopyEmail = (id, email) => {
+  const handleCopyEmail = (uid, email) => {
     if (!email) return;
     navigator.clipboard.writeText(email);
-    setCopiedId(id);
+    setCopiedId(uid);
     setTimeout(() => setCopiedId(null), 2000);
   };
 
@@ -159,7 +163,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
       setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
       setOrderBy(field);
-      setSortDirection(field === "last_login" || field === "created_at" ? "desc" : "asc");
+      setSortDirection(field === "last_login" || field === "used_space" ? "desc" : "asc");
     }
     setCurrentPage(1);
   };
@@ -173,39 +177,34 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
       const q = search.toLowerCase().trim();
       result = result.filter((item) => {
         const emailMatch = (item.email || item.name || "").toLowerCase().includes(q);
-        const statusMatch = item.is_used ? "allocated in use".includes(q) : "free standby".includes(q);
-        return emailMatch || statusMatch;
+        const usedGB = parseFloat(item.used_space) || 0;
+        const capacityMatch = `${usedGB} gb`.includes(q) || (usedGB === 0 && "free standby".includes(q));
+        return emailMatch || capacityMatch;
       });
     }
 
     // Sorting
     result.sort((a, b) => {
-      let valA = a[orderBy] || (orderBy === "email" ? a.name : a[orderBy]);
-      let valB = b[orderBy] || (orderBy === "email" ? b.name : b[orderBy]);
+      if (orderBy === "used_space") {
+        const usedA = parseFloat(a.used_space) || 0;
+        const usedB = parseFloat(b.used_space) || 0;
+        if (usedA !== usedB) {
+          return sortDirection === "asc" ? usedA - usedB : usedB - usedA;
+        }
+        return compareEmailsAsc(a.email || a.name, b.email || b.name);
+      }
 
       if (orderBy === "last_login") {
-        const dateA = new Date(valA || 0).getTime();
-        const dateB = new Date(valB || 0).getTime();
-        return sortDirection === "asc" ? dateA - dateB : dateB - dateA;
+        const dateA = new Date(a.last_login || 0).getTime();
+        const dateB = new Date(b.last_login || 0).getTime();
+        if (dateA !== dateB) {
+          return sortDirection === "asc" ? dateA - dateB : dateB - dateA;
+        }
+        return compareEmailsAsc(a.email || a.name, b.email || b.name);
       }
 
-      if (orderBy === "created_at") {
-        const dateA = new Date(valA || 0).getTime();
-        const dateB = new Date(valB || 0).getTime();
-        return sortDirection === "asc" ? dateA - dateB : dateB - dateA;
-      }
-
-      if (orderBy === "status" || orderBy === "is_used") {
-        const usedA = a.is_used ? 1 : 0;
-        const usedB = b.is_used ? 1 : 0;
-        return sortDirection === "asc" ? usedA - usedB : usedB - usedA;
-      }
-
-      const strA = String(valA || "").toLowerCase();
-      const strB = String(valB || "").toLowerCase();
-      if (strA < strB) return sortDirection === "asc" ? -1 : 1;
-      if (strA > strB) return sortDirection === "asc" ? 1 : -1;
-      return 0;
+      const cmp = compareEmailsAsc(a.email || a.name, b.email || b.name);
+      return sortDirection === "asc" ? cmp : -cmp;
     });
 
     return result;
@@ -248,13 +247,13 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <div className="flex items-center gap-2.5">
-              <h3 className="font-bold text-gray-900 text-lg">Gmail Account Inventory</h3>
+              <h3 className="font-bold text-gray-900 text-lg">Gmail Storage Inventory</h3>
               <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                {inventory.length} Registered Nodes
+                {inventory.length} Total Gmails
               </span>
             </div>
             <p className="text-xs text-gray-400 mt-0.5">
-              Manage standby Google accounts available for movie and game asset cloud storage
+              Complete A–Z list of all Google storage accounts, used capacity, and last login status
             </p>
           </div>
 
@@ -299,7 +298,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 w-4 h-4" />
             <input
               type="text"
-              placeholder="Search email in inventory..."
+              placeholder="Search Gmail address..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -320,14 +319,14 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
           {/* Quick Sort Toggle Pill */}
           <div className="lg:col-span-4 flex items-center gap-2">
             <span className="text-xs font-semibold text-gray-400 shrink-0">Sort By:</span>
-            <GmailOrderByToggle 
-              hasSpaceBtn={false} 
-              orderBy={orderBy} 
+            <GmailOrderByToggle
+              options={INVENTORY_SORT_OPTIONS}
+              orderBy={orderBy}
               setOrderBy={(field) => {
                 setOrderBy(field);
-                setSortDirection(field === "last_login" || field === "created_at" ? "desc" : "asc");
+                setSortDirection(field === "last_login" || field === "used_space" ? "desc" : "asc");
                 setCurrentPage(1);
-              }} 
+              }}
             />
           </div>
 
@@ -343,10 +342,10 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
               }}
               className="px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-700 focus:bg-white focus:outline-none focus:border-indigo-500 transition-colors cursor-pointer shadow-2xs"
             >
+              <option value="all">View All</option>
               <option value={10}>10 / page</option>
               <option value={20}>20 / page</option>
               <option value={50}>50 / page</option>
-              <option value="all">View All</option>
             </select>
           </div>
         </div>
@@ -358,14 +357,14 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
           <thead className="bg-gray-50/75 border-b border-gray-100 select-none">
             <tr>
               <th className="px-6 py-3.5 text-[11px] font-bold text-gray-400 uppercase tracking-wider w-16">
-                #
+                #SL
               </th>
-              <th 
+              <th
                 onClick={() => handleSort("email")}
                 className="px-6 py-3.5 text-[11px] font-bold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-indigo-600 transition-colors group"
               >
                 <div className="flex items-center gap-1.5">
-                  <span>Gmail Account Address</span>
+                  <span>Gmail</span>
                   {orderBy === "email" ? (
                     sortDirection === "asc" ? (
                       <ChevronUp className="w-3.5 h-3.5 text-indigo-600" />
@@ -377,13 +376,13 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
                   )}
                 </div>
               </th>
-              <th 
-                onClick={() => handleSort("is_used")}
+              <th
+                onClick={() => handleSort("used_space")}
                 className="px-6 py-3.5 text-[11px] font-bold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-indigo-600 transition-colors group"
               >
                 <div className="flex items-center gap-1.5">
-                  <span>Status</span>
-                  {orderBy === "is_used" ? (
+                  <span>Capacity</span>
+                  {orderBy === "used_space" ? (
                     sortDirection === "asc" ? (
                       <ChevronUp className="w-3.5 h-3.5 text-indigo-600" />
                     ) : (
@@ -394,12 +393,12 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
                   )}
                 </div>
               </th>
-              <th 
+              <th
                 onClick={() => handleSort("last_login")}
                 className="px-6 py-3.5 text-[11px] font-bold text-gray-500 uppercase tracking-wider cursor-pointer hover:text-indigo-600 transition-colors group"
               >
                 <div className="flex items-center gap-1.5">
-                  <span>Last Account Login</span>
+                  <span>Last Login</span>
                   {orderBy === "last_login" ? (
                     sortDirection === "asc" ? (
                       <ChevronUp className="w-3.5 h-3.5 text-indigo-600" />
@@ -419,31 +418,49 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
               <tr>
                 <td colSpan={4} className="py-20 text-center">
                   <Loader2 className="w-8 h-8 animate-spin mx-auto text-indigo-600" />
-                  <p className="text-xs text-gray-400 mt-2 font-medium">Loading inventory nodes...</p>
+                  <p className="text-xs text-gray-400 mt-2 font-medium">Loading Gmail inventory...</p>
                 </td>
               </tr>
             ) : paginatedInventory.length > 0 ? (
               paginatedInventory.map((item, index) => {
                 const emailAddress = item.email || item.name || "";
-                const isCopied = copiedId === item.id;
-                const globalIndex = (validCurrentPage - 1) * effectivePageSize + index + 1;
-                const isUsed = Boolean(item.is_used);
+                const rowKey = item.uid || emailAddress;
+                const isCopied = copiedId === rowKey;
+                const globalIndex =
+                  pageSize === "all"
+                    ? index + 1
+                    : (validCurrentPage - 1) * effectivePageSize + index + 1;
+
+                const totalCapacityGB = item.capacity_gb || 15;
+                const usedGB = parseFloat(item.used_space) || 0;
+                const freeGB = Math.max(0, totalCapacityGB - usedGB);
+                const percentage = Math.min(100, Math.round((usedGB / totalCapacityGB) * 100));
+
+                let barColor = "bg-emerald-500";
+                let freeTextClass = "text-emerald-600";
+                if (percentage >= 95) {
+                  barColor = "bg-rose-500";
+                  freeTextClass = "text-rose-600";
+                } else if (percentage >= 80) {
+                  barColor = "bg-amber-500";
+                  freeTextClass = "text-amber-600";
+                }
 
                 return (
-                  <tr key={item.id} className="hover:bg-indigo-50/20 transition-colors">
-                    {/* Index */}
+                  <tr key={rowKey} className="hover:bg-indigo-50/20 transition-colors">
+                    {/* #SL */}
                     <td className="px-6 py-4 text-xs font-bold text-gray-400">
                       {globalIndex}
                     </td>
 
-                    {/* Email with 1-click copy */}
+                    {/* Gmail with 1-click copy */}
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-gray-800 lowercase">
                           {emailAddress}
                         </span>
                         <button
-                          onClick={() => handleCopyEmail(item.id, emailAddress)}
+                          onClick={() => handleCopyEmail(rowKey, emailAddress)}
                           title={isCopied ? "Copied!" : "Copy email address"}
                           className="p-1 text-gray-400 hover:text-indigo-600 rounded transition cursor-pointer"
                         >
@@ -456,28 +473,33 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
                       </div>
                     </td>
 
-                    {/* Status Badge */}
+                    {/* Capacity */}
                     <td className="px-6 py-4">
-                      {isUsed ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-600"></span>
-                          Allocated (Active Node)
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                          Standby (Available Pool)
-                        </span>
-                      )}
+                      <div className="flex flex-col gap-1.5 min-w-[170px] max-w-[220px]">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-bold text-gray-800">
+                            {Number(usedGB.toFixed(2))} / {totalCapacityGB} GB
+                          </span>
+                          <span className={`text-[11px] font-semibold ${freeTextClass}`}>
+                            {freeGB <= 0.01 ? "Full" : `${Number(freeGB.toFixed(2))} GB free`}
+                          </span>
+                        </div>
+                        <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                            style={{ width: `${percentage}%` }}
+                          />
+                        </div>
+                      </div>
                     </td>
 
                     {/* Last Login */}
                     <td className="px-6 py-4">
-                      <LastLoginTime 
-                        getData={getData} 
-                        id={item.id} 
-                        last_login={item.last_login} 
-                        type="inventory" 
+                      <LastLoginTime
+                        getData={getData}
+                        id={item.id}
+                        last_login={item.last_login}
+                        type={item.sourceTable || "inventory"}
                       />
                     </td>
                   </tr>
@@ -486,7 +508,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
             ) : (
               <tr>
                 <td colSpan={4} className="px-6 py-16 text-center text-gray-400">
-                  <p className="text-sm font-semibold text-gray-600">No inventory accounts found</p>
+                  <p className="text-sm font-semibold text-gray-600">No Gmail accounts found</p>
                   <p className="text-xs text-gray-400 mt-1">
                     No accounts matched your search keyword &apos;{search}&apos;.
                   </p>
@@ -512,7 +534,7 @@ export default function GmailInventoryDataTable({ initialInventory = [] }) {
           <span className="text-gray-400">
             Showing <span className="font-bold text-gray-700">{startRecord}</span> to{" "}
             <span className="font-bold text-gray-700">{endRecord}</span> of{" "}
-            <span className="font-bold text-gray-700">{totalItems}</span> inventory accounts
+            <span className="font-bold text-gray-700">{totalItems}</span> Gmail accounts
           </span>
 
           <div className="flex items-center gap-1.5 select-none">
